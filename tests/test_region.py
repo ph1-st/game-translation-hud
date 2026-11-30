@@ -175,3 +175,27 @@ def test_a_games_settings_make_its_profile(tmp_path, monkeypatch) -> None:
     layouts = lib.profile(ap).dialogue_layouts.values()
     assert layouts and all(la.keep and not la.reveal and not la.all_dialogue for la in layouts)
     assert lib.cover_mode(ap) == "grow"
+
+
+def test_an_area_drawn_over_the_name_too_takes_the_line_not_the_name(
+    profile, lookup, glossary
+) -> None:
+    """No name area: the speaker's name (テララ) above the NPC's line is no line of its own:
+    the line goes on the glass, the name is covered like a label, and that label never
+    ends the conversation."""
+    from app.config import GameEntry
+    from app.library import with_region
+
+    area = (0.30, 0.68, 0.40, 0.125)  # the name at y 0.69-0.73, the line at 0.76-0.79
+    g = GameEntry("t", "T", keep_glass=False, type_in=False)
+    prof = Profile.from_dict(with_region(dict(profile.raw), area, None, g))
+    frame, meta = load_fixture("azur-promilia", "004653_walk")
+    core = HudCore(prof, lookup, glossary, CoverCache(None), AnyCrop(meta["ocr"]),
+                   get_style("glow"))  # fmt: skip
+    for t in (0.0, 2.0, 4.0):
+        core.tick(frame, lambda: frame, t)
+        sc = core.dialogue.scene
+        assert sc is not None and sc.line is not None
+        assert sc.line.text.startswith("If we hurry"), sc.line.text
+        names = [it for it in core.items() if it.style == "label" and it.lines == ["Terara"]]
+        assert names, [it.lines for it in core.items()]

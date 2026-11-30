@@ -23,7 +23,7 @@ from capture.profile import DialogueLayout, Profile, Region
 from db.lookup import Lookup
 from db.normalize import normalize_key
 from hud.content import DIALOGUE
-from hud.covers import MIN_CONF, CoverMaker, box_px, px
+from hud.covers import MIN_CONF, CoverMaker, box_px, gloss_pairs, px
 from hud.dialogue.names import JP_ADVANCE, Names
 from hud.dialogue.scene import DialogueRead, Speaker
 from hud.extent import GLYPH_MID_EM, measure, row_em
@@ -179,6 +179,11 @@ class TerritoryReader:
         """What the territory shows (*lines*: its readings)."""
         fh, fw = frame.shape[:2]
         out = DialogueRead()
+        # a gloss over a line in an invented language (a story log, a chant): the pair is
+        # no conversation's line; the gloss is covered with the line's English
+        glossed = {id(x) for g, ln, _hit in gloss_pairs(self.lookup, lines) for x in (g, ln)}
+        paired = [ln for ln in lines if id(ln) in glossed]
+        lines = [ln for ln in lines if id(ln) not in glossed]
         # speaker names (a known name in a layout's name band) are a scene's name box and
         # nothing else: never a row of dialogue, never a label
         names = [ln for ln in lines if self.names.is_name(ln)]
@@ -200,12 +205,16 @@ class TerritoryReader:
         # everything else in the territory is a label, covered like any UI text; never
         # where the running scene's panel or name box is
         stay_out = list(ui_boxes) + [r for r in (running.panel, running.name_box) if r]
+        names = [ln for ln in out.names if not any(part_of(ln, r) for r in out.rows)]
+        out.names = names
         out.labels = self.maker.placements(
             frame,
-            [ln for ln in rest if ln.conf >= MIN_CONF],
+            [ln for ln in rest if ln.conf >= MIN_CONF and ln not in names],
             stay_out,
             accept=lambda row: not is_dialogue(row.hit) or on_panel(frame, row.extent.cover),
         )
+        if names or paired:  # (in the area: clear of the UI covers only, ending no scene)
+            out.area_labels = self.maker.placements(frame, names + paired, list(ui_boxes))
         return out
 
     def _find_line(
@@ -226,6 +235,13 @@ class TerritoryReader:
                 unknown = unknown or block
                 continue
             hit, used = found
+            if (lay.all_dialogue and lay.speaker is None and len(used) == 1
+                    and start + 1 < len(rows) and self.names.name_of(used[0].text) is not None):
+                # an area the player drew over the speaker's name too, without a name area:
+                # a name alone above more text is the speaker (covered as a label), not the
+                # line, which is below it
+                out.names.append(used[0])
+                continue
             look = _measure_rows(frame, used, ignore, fw)
             if look is None or (
                 lay.speaker is None and not lay.all_dialogue and on_panel(frame, look.cover)

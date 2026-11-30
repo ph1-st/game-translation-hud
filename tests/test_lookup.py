@@ -281,3 +281,30 @@ def test_a_key_prompt_the_game_shows_as_an_icon_is_named_by_its_action():
     assert lk.match("で切り替え").translation == "Switch with [Switch Hero]"
     assert lk.match("でチーム編成を選択").translation == "[R Stick Move] to select Team Setup"
     assert Lookup(lines).match("移動中にを押すと回避できます。") is None  # (without the profile's)
+
+
+def test_a_gloss_over_a_line_in_an_invented_language_gets_that_lines_english():
+    """The story log: a speaker's name, a small gloss in Japanese, and under it the line in
+    the game's invented language, which is what the database has (as read on a 1080p
+    screenshot: the speaker icon read as "I", a dot as "'")."""
+    from capture.ocr import OcrLine
+    from capture.profile import Region
+    from hud.covers import gloss_pairs
+
+    def at(text: str, x: int, y: int, w: int, h: int) -> OcrLine:
+        return OcrLine(text, Region(x / 1920, y / 1080, w / 1920, h / 1080), 0.95)
+
+    meaning = "Yes, I'll remember it. Until next time, Terara."
+    lk = Lookup([mk("Mukniir. Faravel Terara.", 1, meaning), mk("アニス", 2, "Anis"),
+                 mk("Settings menu", 3, "Settings menu")])  # fmt: skip
+    name = at("アニス", 329, 317, 87, 34)
+    gloss = at("ええ、覚えたわ。またね、テララ。", 389, 358, 226, 23)
+    line = at("I Muknir.'Faravel Terara.", 330, 371, 318, 35)
+    english = at("Settings menu", 330, 600, 300, 35)  # (Latin, but the same in English)
+    above = at("設定を変更する", 330, 560, 300, 23)
+    (pair,) = gloss_pairs(lk, [name, gloss, line, english, above])
+    g, under, hit = pair
+    assert g is gloss and under is line  # (never the name further up)
+    assert hit.translation == meaning
+    assert hit.span == (0, len(gloss.text))
+    assert gloss_pairs(lk, [name, line]) == []  # no gloss: the name is no gloss

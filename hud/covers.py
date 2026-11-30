@@ -75,6 +75,12 @@ PARAGRAPH_SIZE = 0.25  # ...box heights within this share of each other...
 PARAGRAPH_MAX = 12  # ...at most this many rows matched as one text
 OVERLAP_SHARE = 0.5  # stacked rows share at least this much of the narrower one's columns
 ROW_OVERLAP = 0.25  # rows may overlap by this share of a row height (detector boxes)
+# a gloss: the game's own language in small type over a line in another script (an invented
+# language, its meaning written above it, like ruby)
+GLOSS_LETTERS = 8  # the line below: at least this many Latin letters...
+GLOSS_SCORE = 0.85  # ...that match a line of the database this well
+GLOSS_BELOW = (0.3, 0.3)  # its top this far below the gloss's top, at most this far under
+# the gloss's bottom (in gloss heights): the gloss sits right on it (a name above is apart)
 SIDE_GAP = 1.0  # pieces of one label read apart on its row: at most this many heights apart
 _PREFER = {"left": 0, "center": 1, "right": 2}  # equally good alignments: the first
 _KANA_RE = re.compile(r"[぀-ヿ]")
@@ -161,6 +167,9 @@ class CoverMaker:
                     if found is not None:
                         first[i] = (better, found)
         first = self._join_pieces(first, fw, fh)
+        glosses = {id(g): hit for g, _line, hit in gloss_pairs(self.lookup, lines)}
+        if glosses:  # a gloss shows the meaning of the line under it: its English
+            first = [(ln, glosses.get(id(ln), hit)) for ln, hit in first]
         for ln, hit in first:
             readable = hit is not None or self.readable(ln)
             ext = measure(frame, ln, hit.span, ignore) if hit is not None else None
@@ -525,6 +534,51 @@ def rest_of_box(frame: np.ndarray, box: Rect, extent: Extent) -> list[Rect]:
             if found is not None:
                 out.append(found)
     return out
+
+
+def gloss_pairs(lookup: Lookup, lines: list[OcrLine]) -> list[tuple[OcrLine, OcrLine, Hit]]:
+    """Glosses: (the gloss, the line under it, the hit the gloss is covered with). A gloss is
+    a reading in the game's script right above a line in Latin letters that is a line of
+    the database whose own text has none of the game's script (an invented language, its
+    meaning glossed above it). The gloss is not in the database; the line under it is,
+    with the English of what both say. The gloss gets that English, and the line in its
+    invented language stays as it is."""
+    out = []
+    latin = []
+    for ln in lines:
+        if cjk_count(ln.text) or len(_LETTER_RE.findall(ln.text)) < GLOSS_LETTERS:
+            continue
+        m = lookup.match(ln.text, remember=False)
+        if (m is None or not m.translation or cjk_count(m.line.key)
+                or (m.kind != "exact" and m.score < GLOSS_SCORE)
+                or _letters(m.translation) == _letters(m.line.source_text)):
+            continue  # (English already: its translation is itself)
+        latin.append((ln, m))
+    if not latin:
+        return []
+    def above(g: OcrLine, ln: OcrLine) -> bool:
+        lo, hi = g.box.y + GLOSS_BELOW[0] * g.box.h, g.box.y2 + GLOSS_BELOW[1] * g.box.h
+        return lo <= ln.box.y <= hi and ln.box.x <= g.box.x + g.box.w / 2 <= ln.box.x2
+
+    used: set[int] = set()
+    for ln, m in latin:
+        # the reading right above the line (a speaker's name further up is no gloss)
+        over = [g for g in lines if id(g) not in used and cjk_count(g.text) >= 2 and above(g, ln)]
+        if not over:
+            continue
+        g = max(over, key=lambda g: g.box.y2)
+        used.add(id(g))
+        hit = Hit(template=m.line.translation or m.line.key, translation=m.translation or "",
+                  span=(0, len(g.text)), line=m.line, kind=m.kind, score=m.score)  # fmt: skip
+        out.append((g, ln, hit))
+    return out
+
+
+_LETTER_RE = re.compile(r"[A-Za-z]")
+
+
+def _letters(text: str) -> str:
+    return "".join(_LETTER_RE.findall(text)).lower()
 
 
 def side_by_side(lines: list[OcrLine], fw: int, fh: int) -> list[list[OcrLine]]:

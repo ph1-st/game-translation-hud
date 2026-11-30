@@ -123,6 +123,11 @@ class DialogueRead:
     speaker: Speaker | None = None
     speaker_hint: str | None = None  # the database's speaker, in the translation language
     labels: list[Placement] = field(default_factory=list)
+    names: list[OcrLine] = field(default_factory=list)  # a speaker's name read in an area
+    # the player drew over it too (no name area)
+    # labels in the area that belong to no conversation and never end one: those names, and
+    # glosses over lines in an invented language (hud.covers.gloss_pairs)
+    area_labels: list[Placement] = field(default_factory=list)
 
 
 def text_area(sc: Scene, fw: int, fh: int) -> Rect:

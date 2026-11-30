@@ -212,6 +212,7 @@ class DialogueComponent:
             labels = read.labels
             if self.scene is not None:
                 labels = [p for p in labels if not intersects(p.geom.box, self.scene.panel)]
+            labels = labels + read.area_labels  # (in the area, on their own)
         on_line = self.on_line  # (outside the lock: a slow or failing listener holds nothing)
         if shown is not None and on_line is not None:
             try:
